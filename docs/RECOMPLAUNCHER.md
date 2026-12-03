@@ -55,6 +55,9 @@ takes all of it:
   is refused with a plain line: press Set Up again, or choose a profile inside it. Nothing is copied
   over from an old place.
 - The local full-profile backup is skipped when its folder is outside the game's folder.
+- The launcher window (when RecompLauncher starts it without Easy Setup) never checks for, offers or
+  installs updates: RecompLauncher installs every release. Its Updates page only says so and keeps
+  the local runtime rebuild.
 
 Earlier releases kept the build kit and generated-code cache in `%LOCALAPPDATA%\NewSnapRecomp`.
 They are rebuilt once in `{data}`; the old folders can be deleted. Outside RecompLauncher every

@@ -45,16 +45,20 @@ class UpdatePanel:
         self.checking_stable = False
         self.notified_tag = None
         self.installing = False
+        # RecompLauncher installs every release itself: under it, no check, notice, download or install.
+        self.launcher_managed = os.environ.get('RECOMPLAUNCHER') == '1'
         ttk.Label(parent, text=tr('Actualizaciones'), style='Title.TLabel').pack(anchor='w')
         try:
             version = (launcher.project / 'VERSION').read_text(encoding='ascii').strip()
         except OSError:
             version = VERSION
         ttk.Label(parent, text=''.join((tr('Launcher instalado: '), f'{version}',))).pack(anchor='w', pady=(16, 8))
-        self.status = ttk.Label(parent, text=tr('Consulta las versiones publicadas en GitHub.'), wraplength=760)
+        self.status = ttk.Label(parent, text=tr('RecompLauncher mantiene NewSnap actualizado.') if self.launcher_managed
+                                else tr('Consulta las versiones publicadas en GitHub.'), wraplength=760)
         self.status.pack(anchor='w', pady=8)
-        ttk.Label(parent, text=tr('Conserva tus datos del juego, perfiles y ajustes. También permite reinstalar la misma versión para reparar los archivos del launcher. La consulta manual incluye versiones alpha y prerelease.'),
-                  wraplength=760, style='Muted.TLabel').pack(anchor='w', pady=8)
+        if not self.launcher_managed:
+            ttk.Label(parent, text=tr('Conserva tus datos del juego, perfiles y ajustes. También permite reinstalar la misma versión para reparar los archivos del launcher. La consulta manual incluye versiones alpha y prerelease.'),
+                      wraplength=760, style='Muted.TLabel').pack(anchor='w', pady=8)
         ttk.Label(parent, text=tr('Al iniciar una expedición, el launcher comprueba si el juego necesita reconstruirse localmente con tus datos y las herramientas verificadas. Después prepara los shaders para tu GPU y controlador si hace falta.'),
                   wraplength=760, style='Muted.TLabel').pack(anchor='w', pady=8)
         self.runtime_status = ttk.Label(parent, text=tr('Comprobando el runtime privado…'), wraplength=760)
@@ -64,6 +68,9 @@ class UpdatePanel:
         def inspect_runtime():
             self.events.put(('runtime', runtime_update_status(launcher.project)[1]))
         threading.Thread(target=inspect_runtime, daemon=True).start()
+        self.root.after(150, self.poll)
+        if self.launcher_managed:
+            return
         self.check = ttk.Button(parent, text=tr('Consultar versiones publicadas'), command=self.check_catalog)
         self.check.pack(anchor='w', pady=(15, 8))
         self.selector = ttk.Combobox(parent, values=(), state='disabled', width=52)
@@ -85,7 +92,6 @@ class UpdatePanel:
         if not getattr(sys, 'frozen', False):
             ttk.Label(parent, text=tr('En una copia de desarrollo puedes consultar versiones. La instalación automática funciona desde NewSnapLauncher.exe.'),
                       wraplength=760, style='Muted.TLabel').pack(anchor='w', pady=16)
-        self.root.after(150, self.poll)
         if automatic and getattr(sys, 'frozen', False):
             self.root.after(1200, self.check_stable)
 
@@ -128,7 +134,7 @@ class UpdatePanel:
 
     def check_stable(self):
         """Startup only: never select a release, install, or own launcher busy state."""
-        if getattr(self, 'checking_stable', False):
+        if getattr(self, 'checking_stable', False) or getattr(self, 'launcher_managed', False):
             return
         self.checking_stable = True
 
@@ -145,7 +151,7 @@ class UpdatePanel:
             selector.configure(state=state)
 
     def check_catalog(self):
-        if self.working:
+        if self.working or getattr(self, 'launcher_managed', False):
             return
         self.working = True
         self.check.configure(state='disabled')
@@ -191,7 +197,7 @@ class UpdatePanel:
             self._selected_status()
 
     def download(self):
-        if self.working or not self.release or not getattr(sys, 'frozen', False):
+        if self.working or not self.release or not getattr(sys, 'frozen', False) or getattr(self, 'launcher_managed', False):
             return
         if self.launcher.busy:
             self.status.configure(text=tr('Cierra la expedición o espera a que termine la preparación antes de actualizar.'))
