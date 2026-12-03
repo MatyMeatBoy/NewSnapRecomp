@@ -1662,6 +1662,7 @@ ENGLISH = {'\n\nF1, F8, F10, F11 y Escape están reservadas por el runtime.': '\
                                                                                                             'and '
                                                                                                             'presentation '
                                                                                                             'mode.',
+ 'RecompLauncher mantiene NewSnap actualizado.': 'RecompLauncher keeps NewSnap up to date.',
  'Reconstrucción sin completar': 'Build incomplete',
  'Recopilando diagnóstico local…': 'Collecting local diagnostics…',
  'Reiniciando expedición…': 'Restarting the game…',

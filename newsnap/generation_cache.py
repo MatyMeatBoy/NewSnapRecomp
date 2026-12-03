@@ -194,6 +194,12 @@ class GenerationCache:
                  generator_environment=None):
         environment = os.environ if environment is None else environment
         local = environment.get('LOCALAPPDATA')
+        if environment.get('RECOMPLAUNCHER') == '1':
+            # Under RecompLauncher only its {data} folder: without one the optional cache is off.
+            launcher = environment.get('RECOMPLAUNCHER_DATA')
+            local = None
+            if root is None and launcher:
+                root = Path(launcher) / 'cache/generated-cache'
         if root is None and local:
             root = Path(local) / 'NewSnapRecomp/generated-cache'
         self.root = Path(root).absolute() if root is not None else None

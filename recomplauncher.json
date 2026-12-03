@@ -78,6 +78,12 @@
       "{install}/recomplauncher-ready.json"
     ]
   },
+  "saves": [
+    "{install}/GameData-import/updated/profile/save",
+    "{install}/GameData-import/updated/profile/account.uid",
+    "{install}/GameData/profile/save",
+    "{install}/GameData/profile/account.uid"
+  ],
   "folders": {
     "logs": [
       {

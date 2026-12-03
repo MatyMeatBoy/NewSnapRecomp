@@ -23,6 +23,10 @@ def _absolute_inputs(root, arguments):
 
 def relocate_if_needed(root, arguments):
     root = Path(root).absolute()
+    if os.environ.get('RECOMPLAUNCHER') == '1':
+        # RecompLauncher's game folder is always writable. A LocalAppData copy would be left behind when
+        # the launcher moves, backs up or uninstalls the game, and hide the real problem: never relocate.
+        return None
     target = writable_install(root)
     if target == root:
         return None

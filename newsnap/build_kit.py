@@ -17,7 +17,7 @@ import zipfile
 from . import updater
 from .maintenance import _cancel, _json, digest, verify_build_kit
 from .version import VERSION
-from .paths import data_dir
+from .paths import data_dir, recomplauncher_data
 from .launcher_settings import load_profile
 from .verified_files import VerifiedFiles
 
@@ -40,6 +40,9 @@ def _identity(root):
 
 
 def _cache_root():
+    launcher = recomplauncher_data()
+    if launcher is not None:   # under RecompLauncher, its {data} folder: nothing outside the game's folders
+        return launcher / 'cache/build-kits'
     base = Path(os.environ.get('LOCALAPPDATA') or (Path.home() / '.cache'))
     return base / 'NewSnapRecomp/build-kits'
 
@@ -319,7 +322,10 @@ def ensure_build_kit(root, progress=None, cancel_event=None, full=False):
     updater._no_links(cache)
     # A configured application cache may never alias owner data or installation.
     resolved = cache.resolve()
-    if resolved == root or resolved.is_relative_to(root):
+    launcher = recomplauncher_data(root)
+    # RecompLauncher keeps {data} (inside the installation) through its updates, so the cache may live there.
+    inside_launcher_data = launcher is not None and resolved.is_relative_to(launcher.resolve())
+    if not inside_launcher_data and (resolved == root or resolved.is_relative_to(root)):
         raise updater.UpdateError('Build-kit cache must be outside the installation and owner data')
     target = cache / f'{VERSION}-{revision}'
     for owner in (data_dir(root).resolve(),load_profile(root).resolve()):

@@ -38,11 +38,41 @@ rather than changed silently. Session and setup logs are under the installation'
 `logs` folder. Without the new mode arguments, the normal NewSnap launcher,
 installer, saved preferences and existing command-line modes remain unchanged.
 
+## Only the game's folders
+
+Under RecompLauncher (`RECOMPLAUNCHER=1`) nothing is read or written outside the game's folder
+and its `RECOMPLAUNCHER_DATA` folder (`{data}`), so moving, backing up and uninstalling the game
+takes all of it:
+
+- The build kit and the generated-code cache go to `{data}/cache/build-kits` and
+  `{data}/cache/generated-cache` instead of `%LOCALAPPDATA%\NewSnapRecomp`.
+- Temporary files and profile locks use the setup step's temp folder (inside the game's folder);
+  Play uses `{data}/cache/tmp`, also for the game. Both are removed when done.
+- The LocalAppData copy of a read-only installation is never made: setup and Play stop with a
+  plain line asking for a library folder that can be written to.
+- A GameData folder picked in Easy Setup is always copied into the game's folder. GameData beside
+  the game's folder is not searched. A GameData folder or profile selected outside the game's folder
+  is refused with a plain line: press Set Up again, or choose a profile inside it. Nothing is copied
+  over from an old place.
+- The local full-profile backup is skipped when its folder is outside the game's folder.
+- The launcher window (when RecompLauncher starts it without Easy Setup) never checks for, offers or
+  installs updates: RecompLauncher installs every release. Its Updates page only says so and keeps
+  the local runtime rebuild.
+
+Earlier releases kept the build kit and generated-code cache in `%LOCALAPPDATA%\NewSnapRecomp`.
+They are rebuilt once in `{data}`; the old folders can be deleted. Outside RecompLauncher every
+path stays as before.
+
 ## Saves and verification limits
 
-The adapter uses the existing profile, including custom/external profiles.
-The manifest deliberately omits `saves`: the SDK's default write tracking discovers
-the files actually used, instead of incorrectly declaring a fixed portable path.
+The adapter uses the existing profile (`profile` in the selected GameData folder).
+RecompLauncher no longer guesses where a game saves, so the manifest lists
+`saves`: the committed save (`profile/save`) and the local account identity the
+save folder is named after (`profile/account.uid`), for the two places Easy Setup
+and the normal launcher use: `GameData-import/updated` (an imported NUP or
+container) and `GameData`. Settings (`newsnap.ini`), the runtime, shader caches and
+exported photos in GameData are not listed. A GameData folder copied in by Easy
+Setup (`GameData-copy-<id>`) has a changing name and is not covered.
 RecompLauncher excludes files over **64 MB**, so its backup/cloud feature cannot
 promise to include Snap's large photo/save archives.
 

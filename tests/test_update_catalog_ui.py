@@ -154,6 +154,25 @@ class ConstructorIsolationTests(TestCase):
             self.assertEqual(callbacks,[value.maintenance.poll,value.poll,value.check_stable])
             self.assertEqual(value.check.options['command'],value.check_catalog)
 
+    def test_under_recomplauncher_nothing_checks_offers_or_installs_updates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project=Path(temporary)
+            launcher=SimpleNamespace(project=project,root=SimpleNamespace(after=Mock()),busy=False)
+            with patch.object(update_ui.ttk,'Label',Widget),patch.object(update_ui.ttk,'Frame',Widget),\
+                 patch.object(update_ui.ttk,'Button',Widget),patch.object(update_ui.ttk,'Combobox',Widget),\
+                 patch.object(update_ui.threading,'Thread',ImmediateThread),patch.object(sys,'frozen',True,create=True),\
+                 patch.dict(update_ui.os.environ,{'RECOMPLAUNCHER':'1'}),\
+                 patch.object(update_ui.updater,'check_stable') as stable,\
+                 patch.object(update_ui.updater,'list_releases') as catalog:
+                value=update_ui.UpdatePanel(launcher,Widget())
+                value.check_stable(); value.check_catalog()
+                value.release=release('v9.9.9'); value.download()
+            callbacks=[call.args[1] for call in launcher.root.after.call_args_list]
+            self.assertEqual(callbacks,[value.maintenance.poll,value.poll])
+            self.assertFalse(hasattr(value,'check') or hasattr(value,'install') or hasattr(value,'selector'))
+            stable.assert_not_called(); catalog.assert_not_called()
+            self.assertEqual(list(project.iterdir()),[])
+
     def test_stale_maintenance_events_cannot_release_another_busy_operation(self):
         value=maintenance_ui.RuntimeMaintenance.__new__(maintenance_ui.RuntimeMaintenance)
         value.events=queue.Queue()
