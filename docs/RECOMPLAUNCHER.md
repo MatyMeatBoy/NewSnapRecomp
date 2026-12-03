@@ -62,9 +62,14 @@ path stays as before.
 
 ## Saves and verification limits
 
-The adapter uses the existing profile, including custom/external profiles.
-The manifest deliberately omits `saves`: the SDK's default write tracking discovers
-the files actually used, instead of incorrectly declaring a fixed portable path.
+The adapter uses the existing profile (`profile` in the selected GameData folder).
+RecompLauncher no longer guesses where a game saves, so the manifest lists
+`saves`: the committed save (`profile/save`) and the local account identity the
+save folder is named after (`profile/account.uid`), for the two places Easy Setup
+and the normal launcher use: `GameData-import/updated` (an imported NUP or
+container) and `GameData`. Settings (`newsnap.ini`), the runtime, shader caches and
+exported photos in GameData are not listed. A GameData folder copied in by Easy
+Setup (`GameData-copy-<id>`) has a changing name and is not covered.
 RecompLauncher excludes files over **64 MB**, so its backup/cloud feature cannot
 promise to include Snap's large photo/save archives.
 
