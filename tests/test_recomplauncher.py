@@ -263,4 +263,110 @@ class RecompLauncherTests(unittest.TestCase):
             self.assertNotIn('--keys',command)
 
 
+class LauncherFoldersTests(unittest.TestCase):
+    """Under RecompLauncher nothing is read or written outside {install} and {data}."""
+
+    def launcher(self, root, **extra):
+        return patch.dict(os.environ, {'RECOMPLAUNCHER':'1', 'RECOMPLAUNCHER_DATA':str(root/'recompdata'),
+                                       'LOCALAPPDATA':str(root.parent/'outside-local'), **extra}, clear=True)
+
+    def game_data(self, folder):
+        for name in ('exefs/main', 'exefs/sdk', 'romfs/romfs.bin'):
+            path = folder/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'fixture')
+        return folder
+
+    def test_build_kits_and_generated_cache_go_to_data_only_under_the_launcher(self):
+        from newsnap import build_kit
+        from newsnap.generation_cache import GenerationCache
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'install'
+            with self.launcher(root):
+                self.assertEqual(build_kit._cache_root(), root/'recompdata/cache/build-kits')
+                self.assertEqual(GenerationCache().root, (root/'recompdata/cache/generated-cache').absolute())
+                self.assertIsNone(GenerationCache(environment={'RECOMPLAUNCHER':'1', 'LOCALAPPDATA':folder}).root)
+            with patch.dict(os.environ, {'LOCALAPPDATA':folder}, clear=True):
+                self.assertEqual(build_kit._cache_root(), Path(folder)/'NewSnapRecomp/build-kits')
+                self.assertEqual(GenerationCache().root, (Path(folder)/'NewSnapRecomp/generated-cache').absolute())
+
+    def test_no_localappdata_relocation_under_the_launcher(self):
+        from newsnap.launcher_bootstrap import relocate_if_needed
+        with tempfile.TemporaryDirectory() as folder, self.launcher(Path(folder)), \
+             patch('newsnap.launcher_bootstrap.writable_install') as writable:
+            self.assertIsNone(relocate_if_needed(Path(folder), ['--recomplauncher-prepare']))
+            writable.assert_not_called()
+
+    def test_readonly_game_folder_fails_with_a_plain_last_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); errors = io.StringIO()
+            with self.launcher(root), patch('newsnap.install_location._can_write', return_value=False), \
+                 patch.object(adapter, 'prepare') as prepare, contextlib.redirect_stderr(errors):
+                self.assertEqual(adapter.main(['--recomplauncher-prepare'], root), 2)
+            prepare.assert_not_called()
+            self.assertIn("can't be written to", errors.getvalue().splitlines()[-1])
+            self.assertFalse((root/'logs').exists())
+
+    def test_picked_folder_outside_is_copied_in_without_probing_it(self):
+        from newsnap.paths import data_dir
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'install'; root.mkdir(); source = self.game_data(Path(folder)/'outside')
+            args = adapter.arguments(['--recomplauncher-prepare', '--game', str(source)])
+            with self.launcher(root), \
+                 patch('newsnap.data_location.is_writable_data') as probe, \
+                 patch('newsnap.data_location.estimate_copy_bytes', return_value=1024), \
+                 patch('newsnap.data_location.clone_readonly_data',
+                       side_effect=lambda original, destination, **kw: Path(shutil.copytree(original, destination))), \
+                 patch('newsnap.home_state.verify'), \
+                 patch('newsnap.maintenance.assess_runtime', return_value={'needs_rebuild':False}), \
+                 patch('newsnap.launcher_settings.validate_runtime_data'):
+                adapter.prepare(root, args)
+                self.assertTrue(data_dir(root).is_relative_to(root.resolve()))
+            self.assertFalse([call for call in probe.call_args_list
+                              if not Path(call.args[0]).resolve().is_relative_to(root.resolve())])
+
+    def test_selection_outside_or_beside_the_game_folder_is_refused(self):
+        from newsnap.paths import has_game_data
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'install'; root.mkdir(); self.game_data(Path(folder)/'GameData')
+            with self.launcher(root):
+                self.assertFalse(has_game_data(root))   # GameData beside the game's folder is not searched
+            self.assertTrue(has_game_data(root))
+            adapter.select_data_dir(root, Path(folder)/'GameData')
+            with self.launcher(root), patch.object(adapter.subprocess, 'Popen') as process:
+                with self.assertRaisesRegex(ValueError, "outside the game's folder"):
+                    adapter.play(root, {})
+                with self.assertRaisesRegex(ValueError, "outside the game's folder"):
+                    adapter.prepare(root, adapter.arguments(['--recomplauncher-prepare']))
+            process.assert_not_called()
+
+    def test_play_temp_and_profile_locks_stay_in_data_and_are_removed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'install'; root.mkdir()
+            temp = root/'recompdata/cache/tmp'
+            with self.launcher(root, TEMP=folder, TMP=folder, TMPDIR=folder):
+                with adapter._launcher_temp(root):
+                    self.assertEqual(Path(tempfile.gettempdir()), temp)
+                    self.assertEqual(os.environ['TEMP'], str(temp))
+                    lock = adapter.settings.ProfileLock(root/'GameData/profile')
+                    self.assertTrue(lock.path.is_relative_to(temp))
+                    with lock:
+                        self.assertTrue(lock.path.is_file())
+                self.assertFalse(temp.exists())
+                self.assertEqual(os.environ['TEMP'], folder)
+            self.assertNotEqual(Path(tempfile.gettempdir()), temp)
+
+    def test_setup_step_keeps_the_launchers_temp_and_removes_its_locks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); temp = root/'.recomplauncher-tmp'; temp.mkdir()
+            with self.launcher(root, TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp)):
+                tempfile.tempdir = None
+                try:
+                    with adapter._launcher_temp(root):
+                        with adapter.settings.ProfileLock(root/'GameData/profile') as lock:
+                            self.assertTrue(lock.path.is_relative_to(temp))
+                    self.assertFalse((temp/adapter.LOCK_FOLDER).exists())
+                    self.assertFalse((root/'recompdata').exists())
+                finally:
+                    tempfile.tempdir = None
+
+
 if __name__ == '__main__':unittest.main()

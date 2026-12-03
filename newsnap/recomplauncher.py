@@ -1,15 +1,19 @@
 """Opt-in, windowless RecompLauncher adapter; normal launcher startup is unchanged."""
 import argparse
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 
 from . import launcher_settings as settings
-from .paths import runtime_dir, select_data_dir
+from .paths import (inside_recomplauncher_folders, recomplauncher_data, runtime_dir, select_data_dir,
+                    stored_data_selection)
 
 
 def handles(argv):
@@ -48,6 +52,24 @@ def offline_kit(root):
     return Path(ensure_build_kit(root))
 
 
+def _check_launcher_folders(root):
+    """Under RecompLauncher refuse game data or a profile the game would use outside its folders.
+
+    Nothing is copied or moved from an old place: the player sets up again (Set Up copies a picked
+    GameData folder into the game's folder) or picks a profile inside it.
+    """
+    if recomplauncher_data(root) is None:
+        return
+    selected = stored_data_selection(root)
+    if selected is not None and not inside_recomplauncher_folders(root, selected):
+        raise ValueError(f"Your GameData folder is outside the game's folder ({selected}). "
+                         'Press Set Up again in RecompLauncher and pick your copy.')
+    profile = settings.load_profile(root)
+    if not inside_recomplauncher_folders(root, profile):
+        raise ValueError(f"Your NewSnap profile is outside the game's folder ({profile}). "
+                         "Choose a profile inside the game's folder, then press Play again.")
+
+
 def _ensure_writable_selection(root):
     """Copy a previously selected protected GameData before writes or play.
 
@@ -70,7 +92,8 @@ def _ensure_writable_selection(root):
 def prepare(root, args):
     from . import home_state, maintenance
     game=args.game
-    if game is None and os.environ.get('NEWSNAP_PENDING_DATA'):
+    launcher = recomplauncher_data(root) is not None
+    if game is None and not launcher and os.environ.get('NEWSNAP_PENDING_DATA'):
         from .paths import has_game_data
         if not has_game_data(root):game=Path(os.environ['NEWSNAP_PENDING_DATA'])
     if game is not None:
@@ -79,7 +102,8 @@ def prepare(root, args):
             from .data_location import is_writable_data,clone_readonly_data,estimate_copy_bytes
             source=find_data_dir(game)
             if source is None:raise ValueError('Select a supported imported GameData folder')
-            if not is_writable_data(source):
+            # Under RecompLauncher a folder outside the game's folder is copied in, never used (or probed) in place.
+            if (launcher and not inside_recomplauncher_folders(root, source)) or not is_writable_data(source):
                 destination=root/('GameData-copy-'+uuid.uuid4().hex[:10])
                 emit(.1,f'Copying read-only inputs to {destination} ({estimate_copy_bytes(source)/(1<<30):.2f} GiB)')
                 source=clone_readonly_data(source,destination,report=lambda text:emit(.2,text))
@@ -101,6 +125,7 @@ def prepare(root, args):
             emit(.1,'Importing verified game content')
             maintenance.run_build_command(command,kit/'source',root/'logs/recomplauncher-import.log')
             select_data_dir(root, work / 'updated')
+    _check_launcher_folders(root)
     _ensure_writable_selection(root)
     emit(.35, 'Verifying your game data')
     with settings.ProfileLock(settings.load_profile(root)):
@@ -130,6 +155,7 @@ def game_environment(root, overrides):
 
 def play(root, overrides):
     from .maintenance import assess_runtime
+    _check_launcher_folders(root)
     copied = _ensure_writable_selection(root)
     if copied or assess_runtime(root)['needs_rebuild']:
         # Release updates keep imported data. Rebuild from it with this release's
@@ -178,6 +204,45 @@ def play(root, overrides):
         return code
 
 
+LOCK_FOLDER = 'newsnap-launcher-locks'   # launcher_settings.ProfileLock's default, inside the temp folder
+
+
+@contextmanager
+def _launcher_temp(root):
+    """Under RecompLauncher keep temporary files, profile locks included, inside the game's folders.
+
+    The setup step's TEMP is already the launcher's {install}/.recomplauncher-tmp. Play gets the system's
+    own, so it uses {data}/cache/tmp instead (the game inherits it too). Both are removed when done.
+    """
+    data = recomplauncher_data(root)
+    if data is None:
+        yield
+        return
+    if inside_recomplauncher_folders(root, tempfile.gettempdir()):
+        try:
+            yield
+        finally:
+            shutil.rmtree(Path(tempfile.gettempdir()) / LOCK_FOLDER, ignore_errors=True)
+        return
+    folder = data / 'cache/tmp'
+    shutil.rmtree(folder, ignore_errors=True)   # what a run that was ended left behind
+    folder.mkdir(parents=True, exist_ok=True)
+    names = ('TEMP', 'TMP', 'TMPDIR')
+    saved, saved_dir = {name: os.environ.get(name) for name in names}, tempfile.tempdir
+    os.environ.update({name: str(folder) for name in names})
+    tempfile.tempdir = str(folder)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        tempfile.tempdir = saved_dir
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def emit(ratio, text):
     if sys.stdout is not None:
         print(f'progress {ratio:g} {text}', flush=True)
@@ -216,18 +281,27 @@ def main(argv, root):
     except SystemExit as error:
         return error.code
     root = Path(root).resolve()
+    if recomplauncher_data(root) is not None:
+        from .install_location import _can_write
+        if not _can_write(root):
+            # No LocalAppData copy under RecompLauncher (launcher_bootstrap): say what is wrong instead.
+            if sys.stderr is not None:
+                print(f"The game's folder can't be written to ({root}). Move the game to a library folder "
+                      'you can write to, then press Set Up again.', file=sys.stderr, flush=True)
+            return 2
     (root / 'logs').mkdir(parents=True, exist_ok=True)
     try:
-        if args.recomplauncher_prepare:
-            (root / 'recomplauncher-ready.json').unlink(missing_ok=True)
-            emit(0, 'Checking setup inputs')
-            prepare(root, args)
-            from .version import VERSION
-            settings._atomic_write(root / 'recomplauncher-ready.json',
-                (json.dumps({'version': VERSION}) + '\n').encode('utf-8'))
-            emit(1, 'Ready to play')
-            return 0
-        return play(root, args.settings)
+        with _launcher_temp(root):
+            if args.recomplauncher_prepare:
+                (root / 'recomplauncher-ready.json').unlink(missing_ok=True)
+                emit(0, 'Checking setup inputs')
+                prepare(root, args)
+                from .version import VERSION
+                settings._atomic_write(root / 'recomplauncher-ready.json',
+                    (json.dumps({'version': VERSION}) + '\n').encode('utf-8'))
+                emit(1, 'Ready to play')
+                return 0
+            return play(root, args.settings)
     except (OSError, ValueError, RuntimeError) as error:
         message = str(error).replace('\n', ' ').replace('\r', ' ')
         with (root / 'logs/recomplauncher-setup.log').open('a', encoding='utf-8') as log:

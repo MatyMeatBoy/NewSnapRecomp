@@ -84,6 +84,11 @@ def backup_after_session(root, profile, report=print):
         config = load_backup_settings(root)
         if config is None:
             return None
+        from .paths import recomplauncher_data, inside_recomplauncher_folders
+        if recomplauncher_data(root) is not None and not inside_recomplauncher_folders(root, config['destination']):
+            # Under RecompLauncher nothing is written outside the game's folders; the launcher backs up saves.
+            report("Full-profile backup skipped: its folder is outside the game's folder (RecompLauncher backs up saves).")
+            return None
         destination = validate_destination(config['destination'], profile)
         from .profile_backup import backup_profile
         return backup_profile(profile, destination, keep=config['keep'], report=report)

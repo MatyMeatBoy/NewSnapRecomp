@@ -6,7 +6,33 @@ import sys
 import tempfile
 
 
-def _selected_data_dir(root):
+def recomplauncher_data(root=None):
+    """RecompLauncher's {data} folder when it started this program (RECOMPLAUNCHER=1), else None.
+
+    Under the launcher nothing is read or written outside the game's folder and {data}: caches,
+    build kits and temporary files go to {data}/cache. Outside it every path stays as before.
+    """
+    if os.environ.get('RECOMPLAUNCHER') != '1':
+        return None
+    data=os.environ.get('RECOMPLAUNCHER_DATA')
+    if data:return Path(os.path.abspath(data))
+    if root is None:
+        from .upstream import ROOT as root   # the release folder, where the launcher puts {data}
+    return Path(os.path.abspath(root))/'recompdata'
+
+
+def inside_recomplauncher_folders(root, path):
+    """True when path is in the game's folder or in RecompLauncher's {data} folder."""
+    # Compared by name only: a folder outside is not even looked at.
+    path=Path(os.path.normcase(os.path.abspath(path)))
+    data=recomplauncher_data(root)
+    folders=[Path(os.path.normcase(str(form))) for folder in (root,data) if folder is not None
+             for form in (os.path.abspath(folder),Path(folder).resolve())]
+    return any(path==folder or path.is_relative_to(folder) for folder in folders)
+
+
+def stored_data_selection(root):
+    """The GameData folder saved in launcher-settings.json, without checking it."""
     root=Path(root)
     try:
         with (root/'launcher-settings.json').open('rb') as stream:
@@ -22,6 +48,13 @@ def _selected_data_dir(root):
     except (OSError,ValueError,TypeError,AttributeError):
         pass
     return None
+
+
+def _selected_data_dir(root):
+    selected=stored_data_selection(root)
+    if selected is not None and recomplauncher_data(root) is not None and not inside_recomplauncher_folders(root,selected):
+        return None   # under RecompLauncher a GameData folder outside the game's folder is never used
+    return selected
 
 
 def find_data_dir(selected):
@@ -69,8 +102,9 @@ def _data_candidates(root):
     candidates.extend(root/name for name in names)
     candidates.append(root)
     candidates.extend(root/outer/inner for outer in names for inner in names)
-    candidates.extend(root.parent/name for name in names)
-    candidates.extend(root.parent/outer/inner for outer in names for inner in names)
+    if recomplauncher_data(root) is None:   # under RecompLauncher, never look beside the game's folder
+        candidates.extend(root.parent/name for name in names)
+        candidates.extend(root.parent/outer/inner for outer in names for inner in names)
     return list(dict.fromkeys(candidates))
 
 

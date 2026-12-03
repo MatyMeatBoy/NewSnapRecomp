@@ -15,7 +15,7 @@ import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
-from .paths import data_dir
+from .paths import data_dir, recomplauncher_data
 from .importer import write_json
 from .upstream import COMMIT
 from .verified_files import STORE as VERIFIED_STORE, VerifiedFiles
@@ -624,6 +624,9 @@ def rebuild_runtime(root, kit_root, cancel_event=None, progress=None, force=Fals
             if force:
                 # «Verificar / reconstruir juego»: the worker reads every byte of the original data again.
                 command += ['--full-verification']
+            if generation_cache_root is None and (launcher := recomplauncher_data(root)) is not None:
+                # Under RecompLauncher the worker keeps its generated-code cache in {data}, never in LocalAppData.
+                generation_cache_root = launcher / 'cache/generated-cache'
             if generation_cache_root is not None:
                 # Preserve raw link components so the cache's reparse-point
                 # guards can reject them before any writes or eviction.
