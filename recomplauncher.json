@@ -80,7 +80,6 @@
       "--keys={input:keys}"
     ],
     "label": "Verify your copy and build the game locally",
-    "timeout": 3600,
     "done": [
       "{install}/recomplauncher-ready.json"
     ]
