@@ -51,7 +51,14 @@
       "id": "keys",
       "label": "Your console prod.keys",
       "role": "key",
-      "shared": "switch.prod-keys"
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "keys"
+          ]
+        }
+      ]
     }
   ],
   "start": {
@@ -73,7 +80,6 @@
       "--keys={input:keys}"
     ],
     "label": "Verify your copy and build the game locally",
-    "timeout": 3600,
     "done": [
       "{install}/recomplauncher-ready.json"
     ]
